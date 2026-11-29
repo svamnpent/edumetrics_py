@@ -1,4 +1,15 @@
-import { Component, Input, OnChanges, SimpleChanges, ElementRef, ViewChild, AfterViewInit, OnDestroy } from '@angular/core';
+import {
+  Component,
+  Input,
+  OnChanges,
+  SimpleChanges,
+  ElementRef,
+  ViewChild,
+  AfterViewInit,
+  OnDestroy,
+  inject,
+  ChangeDetectorRef
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Chart, registerables } from 'chart.js';
 import { CorrelacionResponse } from '../../models/analytics.models';
@@ -23,7 +34,8 @@ Chart.register(...registerables);
           </h2>
           <p class="card-subtitle">
             Cálculo matricial con NumPy (Coeficiente de Pearson: 
-            <strong>r = {{ correlationData?.coeficiente_pearson | number:'1.4-4' }}</strong>)
+            <strong>r = {{ correlationData?.coeficiente_pearson | number:'1.4-4' }}</strong> — 
+            <span class="period-tag">{{ correlationData?.periodo_seleccionado }}</span>)
           </p>
         </div>
         <div class="badge-interpretation" [ngClass]="getBadgeClass()">
@@ -124,15 +136,22 @@ export class CorrelationChartComponent implements AfterViewInit, OnChanges, OnDe
   @Input() correlationData: CorrelacionResponse | null = null;
   @ViewChild('chartCanvas') private chartCanvas!: ElementRef<HTMLCanvasElement>;
 
+  private readonly cdr = inject(ChangeDetectorRef);
   private chart: Chart | null = null;
 
   ngAfterViewInit(): void {
-    this.renderChart();
+    if (this.correlationData) {
+      this.renderChart();
+    }
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['correlationData'] && this.chartCanvas) {
-      this.renderChart();
+    if (changes['correlationData'] && this.correlationData) {
+      // Diferir al siguiente ciclo del microtask para que el canvas tenga dimensiones reales
+      setTimeout(() => {
+        this.renderChart();
+        this.cdr.markForCheck();
+      }, 0);
     }
   }
 
@@ -154,8 +173,10 @@ export class CorrelationChartComponent implements AfterViewInit, OnChanges, OnDe
 
     if (this.chart) {
       this.chart.destroy();
+      this.chart = null;
     }
 
+    const canvas = this.chartCanvas.nativeElement;
     const puntos = this.correlationData.puntos.map(p => ({
       x: p.asistencia,
       y: p.nota_final,
@@ -173,7 +194,7 @@ export class CorrelationChartComponent implements AfterViewInit, OnChanges, OnDe
       { x: xMax, y: Math.min(20, Math.max(0, slope * xMax + intercept)) }
     ];
 
-    this.chart = new Chart(this.chartCanvas.nativeElement, {
+    this.chart = new Chart(canvas, {
       type: 'scatter',
       data: {
         datasets: [

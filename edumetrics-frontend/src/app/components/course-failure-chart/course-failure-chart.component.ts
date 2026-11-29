@@ -1,4 +1,15 @@
-import { Component, Input, OnChanges, SimpleChanges, ElementRef, ViewChild, AfterViewInit, OnDestroy } from '@angular/core';
+import {
+  Component,
+  Input,
+  OnChanges,
+  SimpleChanges,
+  ElementRef,
+  ViewChild,
+  AfterViewInit,
+  OnDestroy,
+  inject,
+  ChangeDetectorRef
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Chart, registerables } from 'chart.js';
 import { DesaprobadosPorCurso } from '../../models/analytics.models';
@@ -105,15 +116,21 @@ export class CourseFailureChartComponent implements AfterViewInit, OnChanges, On
   @Input() coursesData: DesaprobadosPorCurso[] = [];
   @ViewChild('barCanvas') private barCanvas!: ElementRef<HTMLCanvasElement>;
 
+  private readonly cdr = inject(ChangeDetectorRef);
   private chart: Chart | null = null;
 
   ngAfterViewInit(): void {
-    this.renderChart();
+    if (this.coursesData && this.coursesData.length) {
+      this.renderChart();
+    }
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['coursesData'] && this.barCanvas) {
-      this.renderChart();
+    if (changes['coursesData'] && this.coursesData.length) {
+      setTimeout(() => {
+        this.renderChart();
+        this.cdr.markForCheck();
+      }, 0);
     }
   }
 
@@ -128,15 +145,17 @@ export class CourseFailureChartComponent implements AfterViewInit, OnChanges, On
 
     if (this.chart) {
       this.chart.destroy();
+      this.chart = null;
     }
 
+    const canvas = this.barCanvas.nativeElement;
     const labels = this.coursesData.map(c => c.curso_nombre);
     const dataValues = this.coursesData.map(c => c.tasa_reprobacion_pct);
     const backgroundColors = this.coursesData.map(c =>
       c.tasa_reprobacion_pct >= 35 ? 'rgba(239, 68, 68, 0.8)' : 'rgba(37, 99, 235, 0.75)'
     );
 
-    this.chart = new Chart(this.barCanvas.nativeElement, {
+    this.chart = new Chart(canvas, {
       type: 'bar',
       data: {
         labels: labels,

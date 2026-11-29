@@ -78,3 +78,43 @@ def test_analizador_ranking(sample_academic_dataframe):
     assert ranking[0].nombre == "Ana Gómez"
     assert ranking[0].puesto == 1
     assert ranking[0].promedio_ponderado == 18.5
+
+
+def test_analizador_segmentacion_temporal():
+    """Prueba la segmentación por semestre y el cálculo de cohortes históricas."""
+    df_multi = pd.DataFrame({
+        'matricula_id': [1, 2, 3, 4],
+        'estudiante_id': ['U1', 'U2', 'U1', 'U2'],
+        'estudiante_nombre': ['Est 1', 'Est 2', 'Est 1', 'Est 2'],
+        'carrera': ['Sistemas'] * 4,
+        'curso_id': ['C1', 'C1', 'C1', 'C1'],
+        'curso_nombre': ['Algoritmos'] * 4,
+        'creditos': [4, 4, 4, 4],
+        'semestre': ['2024-2', '2024-2', '2025-1', '2025-1'],
+        'porcentaje_asistencia': [70.0, 75.0, 90.0, 95.0],
+        'nota_parcial': [11.0, 12.0, 16.0, 17.0],
+        'nota_final': [10.0, 11.0, 17.0, 18.0]
+    })
+
+    analizador = AnalizadorAcademico(df_multi)
+    semestres = analizador.obtener_semestres_disponibles()
+    assert semestres == ['2024-2', '2025-1']
+
+    # Filtrar solo 2024-2
+    analizador_2024 = analizador.filtrar_por_semestre('2024-2')
+    kpis_2024 = analizador_2024.generar_kpis()
+    assert kpis_2024.promedio_general == 10.5
+    assert kpis_2024.periodo_seleccionado == '2024-2'
+
+    # Filtrar solo 2025-1
+    analizador_2025 = analizador.filtrar_por_semestre('2025-1')
+    kpis_2025 = analizador_2025.generar_kpis()
+    assert kpis_2025.promedio_general == 17.5
+    assert kpis_2025.periodo_seleccionado == '2025-1'
+
+    # Evolución semestral
+    evolucion = analizador.obtener_evolucion_semestral()
+    assert len(evolucion) == 2
+    assert evolucion[0].semestre == '2024-2'
+    assert evolucion[1].semestre == '2025-1'
+    assert evolucion[1].promedio_general > evolucion[0].promedio_general

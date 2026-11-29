@@ -75,6 +75,12 @@ ng serve --port 4200 --open
 La aplicación se abrirá automáticamente en tu navegador en:
 👉 **`http://localhost:4200`**
 
+### 3. Ejecución alternativa con Docker
+Desde la raíz del proyecto donde se ubica `docker-compose.yml`:
+```bash
+docker compose up -d frontend
+```
+
 ---
 
 ## 🔄 Conexión con el Backend

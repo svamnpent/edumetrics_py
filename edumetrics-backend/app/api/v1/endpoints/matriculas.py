@@ -47,7 +47,10 @@ async def upload_csv_actas(file: UploadFile = File(...), db: Session = Depends(g
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error al procesar CSV: {str(e)}")
 
-@router.post("/seed", summary="Poblar Base de Datos con Datos de Prueba")
-def trigger_seed(db: Session = Depends(get_db)):
-    """Genera datos sintéticos iniciales para pruebas y sustentación."""
-    return seed_database(db, total_estudiantes=40)
+@router.post("/seed", summary="Poblar Base de Datos con Datos de Prueba Multi-Semestre")
+def trigger_seed(
+    force_reset: bool = False,
+    db: Session = Depends(get_db)
+):
+    """Genera datos sintéticos iniciales para pruebas y sustentación (con semestres 2024-2, 2025-1, 2025-2)."""
+    return seed_database(db, total_estudiantes=50, force_reset=force_reset)

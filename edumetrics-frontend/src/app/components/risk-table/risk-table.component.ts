@@ -75,6 +75,7 @@ import { RiskStudentItem } from '../../models/analytics.models';
           <thead>
             <tr>
               <th>Estudiante</th>
+              <th>Periodo</th>
               <th>Curso Afectado</th>
               <th style="text-align: center;">Asistencia</th>
               <th style="text-align: center;">Nota Final</th>
@@ -90,6 +91,9 @@ import { RiskStudentItem } from '../../models/analytics.models';
                   <strong>{{ item.nombre }}</strong>
                   <span class="student-code">{{ item.estudiante_id }}</span>
                 </div>
+              </td>
+              <td>
+                <span class="badge badge-primary">{{ item.semestre }}</span>
               </td>
               <td>{{ item.curso_nombre }}</td>
               <td style="text-align: center;">
