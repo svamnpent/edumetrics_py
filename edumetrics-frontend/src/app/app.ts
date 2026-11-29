@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { AnalyticsService } from './services/analytics.service';
 import {
@@ -7,7 +8,8 @@ import {
   CorrelacionResponse,
   DesaprobadosPorCurso,
   StudentRankingItem,
-  RiskStudentItem
+  RiskStudentItem,
+  SemesterEvolutionItem
 } from './models/analytics.models';
 
 import { KpiCardsComponent } from './components/kpi-cards/kpi-cards.component';
@@ -22,6 +24,7 @@ import { CsvUploaderComponent } from './components/csv-uploader/csv-uploader.com
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     KpiCardsComponent,
     CorrelationChartComponent,
     CourseFailureChartComponent,
@@ -40,6 +43,11 @@ export class App implements OnInit {
   isLoading = true;
   hasError = false;
 
+  // Segmentación Temporal
+  semestres: string[] = [];
+  selectedSemestre: string = ''; // '' significa 'Todos los Periodos'
+  evolucionSemestral: SemesterEvolutionItem[] = [];
+
   kpis: KPISummary | null = null;
   correlationData: CorrelacionResponse | null = null;
   coursesData: DesaprobadosPorCurso[] = [];
@@ -47,11 +55,11 @@ export class App implements OnInit {
   riskData: RiskStudentItem[] = [];
 
   ngOnInit(): void {
-    this.loadAllData();
+    this.cargarSemestresYDatos();
 
     // Escuchar actualizaciones de carga de CSV o seed de datos
     this.analyticsService.onDataUpdated.subscribe(() => {
-      this.loadAllData();
+      this.cargarSemestresYDatos();
     });
   }
 
@@ -60,18 +68,38 @@ export class App implements OnInit {
     this.cdr.markForCheck();
   }
 
+  onSemestreChange(nuevoSemestre: string): void {
+    this.selectedSemestre = nuevoSemestre;
+    this.loadAllData();
+  }
+
+  cargarSemestresYDatos(): void {
+    this.analyticsService.getSemestres().subscribe({
+      next: (lista) => {
+        this.semestres = lista;
+        this.loadAllData();
+      },
+      error: () => {
+        this.loadAllData();
+      }
+    });
+  }
+
   loadAllData(): void {
     this.isLoading = true;
     this.hasError = false;
     this.cdr.markForCheck();
 
+    const sem = this.selectedSemestre;
+
     // Coordinar peticiones HTTP en paralelo con forkJoin
     forkJoin({
-      kpis: this.analyticsService.getKpis(),
-      correlacion: this.analyticsService.getCorrelacion(),
-      cursos: this.analyticsService.getDesaprobadosPorCurso(),
-      ranking: this.analyticsService.getRanking(),
-      riesgo: this.analyticsService.getEstudiantesRiesgo()
+      kpis: this.analyticsService.getKpis(sem),
+      correlacion: this.analyticsService.getCorrelacion(sem),
+      cursos: this.analyticsService.getDesaprobadosPorCurso(sem),
+      ranking: this.analyticsService.getRanking(sem),
+      riesgo: this.analyticsService.getEstudiantesRiesgo(sem),
+      evolucion: this.analyticsService.getEvolucionSemestral()
     }).subscribe({
       next: (data) => {
         this.kpis = data.kpis;
@@ -79,9 +107,9 @@ export class App implements OnInit {
         this.coursesData = data.cursos;
         this.rankingData = data.ranking;
         this.riskData = data.riesgo;
+        this.evolucionSemestral = data.evolucion;
         this.isLoading = false;
         this.hasError = false;
-        // Forzar detección de cambios en Angular Zoneless
         this.cdr.markForCheck();
       },
       error: () => {

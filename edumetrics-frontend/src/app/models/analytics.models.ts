@@ -4,12 +4,14 @@ export interface KPISummary {
   promedio_general: number;
   tasa_aprobacion_global: number;
   correlacion_asistencia_nota: number;
+  periodo_seleccionado?: string;
 }
 
 export interface ScatterPoint {
   estudiante_id: string;
   estudiante_nombre: string;
   curso_nombre: string;
+  semestre: string;
   asistencia: number;
   nota_final: number;
 }
@@ -24,6 +26,7 @@ export interface CorrelacionResponse {
   interpretacion: string;
   puntos: ScatterPoint[];
   linea_tendencia: TrendLine;
+  periodo_seleccionado?: string;
 }
 
 export interface DesaprobadosPorCurso {
@@ -48,11 +51,21 @@ export interface RiskStudentItem {
   estudiante_id: string;
   nombre: string;
   curso_nombre: string;
+  semestre: string;
   asistencia: number;
   nota_final: number;
   z_score: number;
   nivel_riesgo: 'ALTO RIESGO' | 'RIESGO MEDIO' | string;
   motivo: string;
+}
+
+export interface SemesterEvolutionItem {
+  semestre: string;
+  total_estudiantes: number;
+  total_matriculas: number;
+  promedio_general: number;
+  tasa_aprobacion: number;
+  correlacion_asistencia_nota: number;
 }
 
 export interface CsvUploadResponse {
@@ -69,5 +82,6 @@ export interface SeedResponse {
   message?: string;
   estudiantes_creados?: number;
   cursos_creados?: number;
+  semestres_registrados?: string[];
   matriculas_creadas?: number;
 }

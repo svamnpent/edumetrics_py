@@ -2,6 +2,7 @@
 Módulo del Analizador Académico (POO + Integración Multiparadigma).
 Encapsula la lógica de negocio, delega en transformaciones puras
 y genera estructuras de datos listas para la API y Angular.
+Soporta Segmentación Temporal por Semestre / Periodo Académico.
 """
 
 from typing import List, Dict, Any, Optional
@@ -24,6 +25,7 @@ from app.schemas.analytics import (
     DesaprobadosPorCurso,
     StudentRankingItem,
     RiskStudentItem,
+    SemesterEvolutionItem,
 )
 
 
@@ -33,18 +35,82 @@ class AnalizadorAcademico:
     Encapsula el DataFrame procesado y expone métodos analíticos de alto nivel.
     """
 
-    def __init__(self, raw_df: pd.DataFrame):
+    def __init__(self, raw_df: pd.DataFrame, periodo: Optional[str] = None):
         # Inmutabilidad: la clase mantiene un DataFrame limpio y validado
         self._df = clean_academic_dataframe(raw_df)
+        self._periodo = periodo or "Todos los Periodos"
 
     @property
     def is_empty(self) -> bool:
         return self._df.empty
 
     @property
+    def periodo_activo(self) -> str:
+        return self._periodo
+
+    @property
     def dataframe(self) -> pd.DataFrame:
         """Retorna una copia inmutable del DataFrame para auditoría."""
         return self._df.copy()
+
+    # -------------------------------------------------------------
+    # 0. SEGMENTACIÓN TEMPORAL (Funciones Puras de Filtrado)
+    # -------------------------------------------------------------
+    def filtrar_por_semestre(self, semestre: Optional[str]) -> "AnalizadorAcademico":
+        """
+        Retorna una nueva instancia inmutable de AnalizadorAcademico
+        filtrada para el ciclo académico seleccionado.
+        """
+        if not semestre or semestre.upper() in ["TODOS", "ALL", "TODOS LOS PERIODOS"]:
+            return self
+
+        if 'semestre' not in self._df.columns:
+            return self
+
+        sub_df = self._df[self._df['semestre'] == semestre].copy()
+        return AnalizadorAcademico(sub_df, periodo=semestre)
+
+    def obtener_semestres_disponibles(self) -> List[str]:
+        """Retorna la lista ordenada de ciclos académicos registrados."""
+        if self._df.empty or 'semestre' not in self._df.columns:
+            return []
+        semestres = sorted(list(self._df['semestre'].dropna().unique()))
+        return semestres
+
+    def obtener_evolucion_semestral(self) -> List[SemesterEvolutionItem]:
+        """
+        Calcula la evolución histórica de cohortes comparando métricas
+        clave a lo largo de los semestres académicos registrados con Pandas.
+        """
+        if self._df.empty or 'semestre' not in self._df.columns:
+            return []
+
+        resultado: List[SemesterEvolutionItem] = []
+        semestres = self.obtener_semestres_disponibles()
+
+        for sem in semestres:
+            df_sem = self._df[self._df['semestre'] == sem]
+            total_est = int(df_sem['estudiante_id'].nunique())
+            total_mat = len(df_sem)
+            prom = float(np.round(np.mean(df_sem['nota_final']), 2))
+            aprob = int(np.sum(df_sem['nota_final'] >= 10.5))
+            tasa_aprob = float(np.round((aprob / total_mat) * 100, 2)) if total_mat > 0 else 0.0
+
+            r = calculate_pearson_correlation(
+                df_sem['porcentaje_asistencia'].to_numpy(),
+                df_sem['nota_final'].to_numpy()
+            )
+
+            resultado.append(SemesterEvolutionItem(
+                semestre=sem,
+                total_estudiantes=total_est,
+                total_matriculas=total_mat,
+                promedio_general=prom,
+                tasa_aprobacion=tasa_aprob,
+                correlacion_asistencia_nota=r
+            ))
+
+        return resultado
 
     # -------------------------------------------------------------
     # 1. RESUMEN EJECUTIVO (KPIs)
@@ -57,6 +123,7 @@ class AnalizadorAcademico:
                 promedio_general=0.0,
                 tasa_aprobacion_global=0.0,
                 correlacion_asistencia_nota=0.0,
+                periodo_seleccionado=self._periodo
             )
 
         total_estudiantes = int(self._df['estudiante_id'].nunique())
@@ -78,7 +145,8 @@ class AnalizadorAcademico:
             total_cursos=total_cursos,
             promedio_general=promedio_general,
             tasa_aprobacion_global=tasa_aprobacion,
-            correlacion_asistencia_nota=r
+            correlacion_asistencia_nota=r,
+            periodo_seleccionado=self._periodo
         )
 
     # -------------------------------------------------------------
@@ -90,7 +158,8 @@ class AnalizadorAcademico:
                 coeficiente_pearson=0.0,
                 interpretacion="Sin datos para calcular",
                 puntos=[],
-                linea_tendencia={"slope": 0.0, "intercept": 0.0}
+                linea_tendencia={"slope": 0.0, "intercept": 0.0},
+                periodo_seleccionado=self._periodo
             )
 
         asistencias = self._df['porcentaje_asistencia'].to_numpy()
@@ -115,6 +184,7 @@ class AnalizadorAcademico:
                 estudiante_id=str(row['estudiante_id']),
                 estudiante_nombre=str(row.get('estudiante_nombre', row['estudiante_id'])),
                 curso_nombre=str(row.get('curso_nombre', row['curso_id'])),
+                semestre=str(row.get('semestre', self._periodo)),
                 asistencia=float(row['porcentaje_asistencia']),
                 nota_final=float(row['nota_final'])
             ),
@@ -125,7 +195,8 @@ class AnalizadorAcademico:
             coeficiente_pearson=r,
             interpretacion=interpretacion,
             puntos=puntos,
-            linea_tendencia=regresion
+            linea_tendencia=regresion,
+            periodo_seleccionado=self._periodo
         )
 
     # -------------------------------------------------------------
@@ -231,6 +302,7 @@ class AnalizadorAcademico:
             estudiante_id=str(r['estudiante_id']),
             nombre=str(r.get('estudiante_nombre', r['estudiante_id'])),
             curso_nombre=str(r.get('curso_nombre', r['curso_id'])),
+            semestre=str(r.get('semestre', 'N/A')),
             asistencia=float(r['porcentaje_asistencia']),
             nota_final=float(r['nota_final']),
             z_score=float(r['z_score']),

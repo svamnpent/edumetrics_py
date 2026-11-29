@@ -23,10 +23,10 @@ class AcademicService:
     def __init__(self, db: Session):
         self.db = db
 
-    def get_analizador(self) -> AnalizadorAcademico:
+    def get_analizador(self, semestre: Optional[str] = None) -> AnalizadorAcademico:
         """
         Extrae los datos consolidados desde SQLite usando pd.read_sql
-        y devuelve una instancia viva del AnalizadorAcademico.
+        y devuelve una instancia viva del AnalizadorAcademico (opcionalmente segmentada por semestre).
         """
         query = text("""
             SELECT 
@@ -49,7 +49,10 @@ class AcademicService:
         # Integración Pandas + SQLite (SQLAlchemy connection)
         conn = self.db.connection()
         df = pd.read_sql(query, conn)
-        return AnalizadorAcademico(df)
+        analizador_general = AnalizadorAcademico(df)
+        if semestre:
+            return analizador_general.filtrar_por_semestre(semestre)
+        return analizador_general
 
     def import_csv_data(self, file_content: str) -> Dict[str, Any]:
         """

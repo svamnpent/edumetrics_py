@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, Subject, tap } from 'rxjs';
 import {
   KPISummary,
@@ -7,6 +7,7 @@ import {
   DesaprobadosPorCurso,
   StudentRankingItem,
   RiskStudentItem,
+  SemesterEvolutionItem,
   CsvUploadResponse,
   SeedResponse
 } from '../models/analytics.models';
@@ -29,24 +30,50 @@ export class AnalyticsService {
     this.dataUpdated$.next();
   }
 
-  getKpis(): Observable<KPISummary> {
-    return this.http.get<KPISummary>(`${this.baseUrl}/analytics/kpis`);
+  private buildParams(semestre?: string): HttpParams {
+    let params = new HttpParams();
+    if (semestre && semestre !== '' && semestre !== 'TODOS') {
+      params = params.set('semestre', semestre);
+    }
+    return params;
   }
 
-  getCorrelacion(): Observable<CorrelacionResponse> {
-    return this.http.get<CorrelacionResponse>(`${this.baseUrl}/analytics/correlacion`);
+  getSemestres(): Observable<string[]> {
+    return this.http.get<string[]>(`${this.baseUrl}/analytics/semestres`);
   }
 
-  getDesaprobadosPorCurso(): Observable<DesaprobadosPorCurso[]> {
-    return this.http.get<DesaprobadosPorCurso[]>(`${this.baseUrl}/analytics/desaprobados-por-curso`);
+  getEvolucionSemestral(): Observable<SemesterEvolutionItem[]> {
+    return this.http.get<SemesterEvolutionItem[]>(`${this.baseUrl}/analytics/evolucion-semestral`);
   }
 
-  getRanking(): Observable<StudentRankingItem[]> {
-    return this.http.get<StudentRankingItem[]>(`${this.baseUrl}/analytics/ranking`);
+  getKpis(semestre?: string): Observable<KPISummary> {
+    return this.http.get<KPISummary>(`${this.baseUrl}/analytics/kpis`, {
+      params: this.buildParams(semestre)
+    });
   }
 
-  getEstudiantesRiesgo(): Observable<RiskStudentItem[]> {
-    return this.http.get<RiskStudentItem[]>(`${this.baseUrl}/analytics/estudiantes-riesgo`);
+  getCorrelacion(semestre?: string): Observable<CorrelacionResponse> {
+    return this.http.get<CorrelacionResponse>(`${this.baseUrl}/analytics/correlacion`, {
+      params: this.buildParams(semestre)
+    });
+  }
+
+  getDesaprobadosPorCurso(semestre?: string): Observable<DesaprobadosPorCurso[]> {
+    return this.http.get<DesaprobadosPorCurso[]>(`${this.baseUrl}/analytics/desaprobados-por-curso`, {
+      params: this.buildParams(semestre)
+    });
+  }
+
+  getRanking(semestre?: string): Observable<StudentRankingItem[]> {
+    return this.http.get<StudentRankingItem[]>(`${this.baseUrl}/analytics/ranking`, {
+      params: this.buildParams(semestre)
+    });
+  }
+
+  getEstudiantesRiesgo(semestre?: string): Observable<RiskStudentItem[]> {
+    return this.http.get<RiskStudentItem[]>(`${this.baseUrl}/analytics/estudiantes-riesgo`, {
+      params: this.buildParams(semestre)
+    });
   }
 
   uploadCsv(file: File): Observable<CsvUploadResponse> {
@@ -58,8 +85,8 @@ export class AnalyticsService {
     );
   }
 
-  seedData(): Observable<SeedResponse> {
-    return this.http.post<SeedResponse>(`${this.baseUrl}/matriculas/seed`, {}).pipe(
+  seedData(forceReset: boolean = true): Observable<SeedResponse> {
+    return this.http.post<SeedResponse>(`${this.baseUrl}/matriculas/seed?force_reset=${forceReset}`, {}).pipe(
       tap(() => this.notifyUpdate())
     );
   }
