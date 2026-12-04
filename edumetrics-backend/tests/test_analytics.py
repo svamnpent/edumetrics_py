@@ -55,6 +55,24 @@ def test_classify_risk():
     assert classify_risk(nota=16.0, asistencia=90.0)[0] == "REGULAR"
 
 
+def test_construir_riesgo_item_fallback_para_nombre_nulo():
+    registro = {
+        'estudiante_id': 'U1',
+        'estudiante_nombre': np.nan,
+        'curso_id': 'C1',
+        'curso_nombre': np.nan,
+        'semestre': '2025-1',
+        'porcentaje_asistencia': 50.0,
+        'nota_final': 8.0,
+        'z_score': -1.5,
+    }
+
+    item = AnalizadorAcademico._construir_riesgo_item(registro)
+
+    assert item.nombre == 'U1'
+    assert item.curso_nombre == 'C1'
+
+
 def test_analizador_academico_kpis(sample_academic_dataframe):
     """Prueba integral del AnalizadorAcademico con el fixture de datos."""
     analizador = AnalizadorAcademico(sample_academic_dataframe)

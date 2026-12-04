@@ -5,7 +5,8 @@ y genera estructuras de datos listas para la API y Angular.
 Soporta Segmentación Temporal por Semestre / Periodo Académico.
 """
 
-from typing import List, Dict, Any, Optional
+import io
+from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 import pandas as pd
 
@@ -298,10 +299,13 @@ class AnalizadorAcademico:
     @staticmethod
     def _construir_riesgo_item(r: Dict[str, Any]) -> RiskStudentItem:
         nivel, motivo = classify_risk(r['nota_final'], r['porcentaje_asistencia'])
+        nombre_val = r.get('estudiante_nombre')
+        curso_nombre_val = r.get('curso_nombre')
+
         return RiskStudentItem(
             estudiante_id=str(r['estudiante_id']),
-            nombre=str(r.get('estudiante_nombre', r['estudiante_id'])),
-            curso_nombre=str(r.get('curso_nombre', r['curso_id'])),
+            nombre=str(nombre_val if pd.notna(nombre_val) else r['estudiante_id']),
+            curso_nombre=str(curso_nombre_val if pd.notna(curso_nombre_val) else r['curso_id']),
             semestre=str(r.get('semestre', 'N/A')),
             asistencia=float(r['porcentaje_asistencia']),
             nota_final=float(r['nota_final']),
@@ -309,3 +313,183 @@ class AnalizadorAcademico:
             nivel_riesgo=nivel,
             motivo=motivo
         )
+
+
+def _pick_column(columns: List[str], candidates: List[str]) -> str | None:
+    for c in candidates:
+        if c in columns:
+            return c
+    return None
+
+
+def clean_and_validate_csv(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """
+    Valida y limpia fila por fila un DataFrame cargado desde CSV.
+    Retorna (DataFrame limpio, diccionario con reporte detallado de auditoría).
+    """
+    df = df.copy()
+    df.columns = [str(col).strip().lower() for col in df.columns]
+    cols = list(df.columns)
+
+    col_codigo = _pick_column(cols, ["codigo_estudiante", "codigo", "id_estudiante", "alumno_id"])
+    col_nombre = _pick_column(cols, ["nombre_estudiante", "nombre", "estudiante", "alumno"])
+    col_curso = _pick_column(cols, ["codigo_curso", "curso", "nombre_curso", "asignatura"])
+    col_nota = _pick_column(cols, ["nota_final", "nota", "promedio", "calificacion"])
+    col_asist = _pick_column(cols, ["asistencia", "porcentaje_asistencia", "asistencia_pct"])
+
+    valid_rows: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    seen_records = set()
+
+    for idx, row in df.iterrows():
+        csv_row_num = int(idx) + 2  # +1 por índice base 0, +1 por encabezado
+        row_issues: List[str] = []
+
+        # 1. Identificadores obligatorios
+        codigo = str(row.get(col_codigo, "")).strip() if col_codigo else ""
+        curso = str(row.get(col_curso, "")).strip() if col_curso else ""
+        nombre = str(row.get(col_nombre, f"Estudiante {codigo}")).strip() if col_nombre else f"Estudiante {codigo}"
+
+        if not codigo or codigo.lower() == "nan":
+            row_issues.append("Código de estudiante vacío")
+        if not curso or curso.lower() == "nan":
+            row_issues.append("Curso vacío")
+
+        # 2. Validación de Nota Final [0 - 20]
+        raw_nota = row.get(col_nota, None) if col_nota else None
+        nota_val = None
+        try:
+            nota_val = float(raw_nota)
+            if pd.isna(nota_val) or not (0.0 <= nota_val <= 20.0):
+                row_issues.append(f"Nota final {raw_nota} fuera de rango [0-20]")
+        except (ValueError, TypeError):
+            row_issues.append(f"Nota final '{raw_nota}' no numérica")
+
+        # 3. Validación de Asistencia [0 - 100]
+        raw_asist = row.get(col_asist, None) if col_asist else None
+        asist_val = None
+        try:
+            asist_clean = str(raw_asist).replace("%", "").strip()
+            asist_val = float(asist_clean)
+            if pd.isna(asist_val) or not (0.0 <= asist_val <= 100.0):
+                row_issues.append(f"Asistencia {raw_asist}% inválida")
+        except (ValueError, TypeError):
+            row_issues.append(f"Asistencia '{raw_asist}' no numérica")
+
+        # 4. Detección de duplicados dentro del mismo CSV
+        record_key = (codigo.upper(), curso.upper())
+        if not row_issues and record_key in seen_records:
+            row_issues.append(f"Registro duplicado ({codigo} - {curso})")
+
+        if row_issues:
+            errors.append({
+                "row": csv_row_num,
+                "reason": "; ".join(row_issues)
+            })
+        else:
+            seen_records.add(record_key)
+            valid_rows.append({
+                "codigo_estudiante": codigo,
+                "nombre_estudiante": nombre if nombre.lower() != "nan" else f"Estudiante {codigo}",
+                "curso": curso,
+                "nota_final": round(float(nota_val), 2),
+                "asistencia": round(float(asist_val), 2),
+            })
+
+    clean_df = pd.DataFrame(valid_rows)
+    processed_count = len(clean_df)
+    discarded_count = len(errors)
+
+    if discarded_count > 0:
+        formatted_details = ", ".join(
+            [f"Fila {err['row']} ({err['reason']})" for err in errors]
+        )
+        summary_message = (
+            f"{processed_count} registros procesados con éxito. "
+            f"{discarded_count} registros descartados: {formatted_details}."
+        )
+    else:
+        summary_message = (
+            f"{processed_count} registros procesados con éxito. "
+            f"0 registros descartados (100% de integridad de datos)."
+        )
+
+    report = {
+        "processed_count": processed_count,
+        "discarded_count": discarded_count,
+        "details": errors,
+        "summary_message": summary_message,
+    }
+    return clean_df, report
+
+
+def build_executive_excel(records_df: pd.DataFrame) -> io.BytesIO:
+    """
+    Construye un reporte ejecutivo multi-hoja en Excel (.xlsx) usando Pandas y OpenPyXL.
+    """
+    output = io.BytesIO()
+
+    if records_df.empty:
+        records_df = pd.DataFrame(
+            columns=["codigo_estudiante", "nombre_estudiante", "curso", "nota_final", "asistencia"]
+        )
+
+    total_registros = len(records_df)
+    promedio_general = round(float(records_df["nota_final"].mean()), 2) if total_registros else 0.0
+    asistencia_prom = round(float(records_df["asistencia"].mean()), 2) if total_registros else 0.0
+    aprobados = int((records_df["nota_final"] >= 11.5).sum()) if total_registros else 0
+    tasa_aprobacion = round((aprobados / total_registros) * 100, 2) if total_registros else 0.0
+
+    en_riesgo_df = records_df[
+        (records_df["nota_final"] < 11.5) | (records_df["asistencia"] < 70.0)
+    ].copy()
+
+    # Hoja 1: KPIs Ejecutivos
+    resumen_df = pd.DataFrame([
+        {"Indicador Clave (KPI)": "Total de Registros Evaluados", "Valor": total_registros},
+        {"Indicador Clave (KPI)": "Promedio General de Notas", "Valor": promedio_general},
+        {"Indicador Clave (KPI)": "Asistencia Promedio (%)", "Valor": f"{asistencia_prom}%"},
+        {"Indicador Clave (KPI)": "Tasa de Aprobación (%)", "Valor": f"{tasa_aprobacion}%"},
+        {"Indicador Clave (KPI)": "Estudiantes en Riesgo Académico", "Valor": len(en_riesgo_df)},
+    ])
+
+    # Hoja 2: Rendimiento por Curso
+    if not records_df.empty and "curso" in records_df.columns:
+        cursos_df = (
+            records_df.groupby("curso", as_index=False)
+            .agg(
+                Matriculados=("nota_final", "count"),
+                Promedio_Nota=("nota_final", lambda s: round(float(s.mean()), 2)),
+                Nota_Maxima=("nota_final", "max"),
+                Nota_Minima=("nota_final", "min"),
+                Asistencia_Promedio=("asistencia", lambda s: round(float(s.mean()), 2)),
+                Desaprobados=("nota_final", lambda s: int((s < 11.5).sum())),
+            )
+            .sort_values(by="Promedio_Nota", ascending=True)
+        )
+    else:
+        cursos_df = pd.DataFrame(
+            columns=["curso", "Matriculados", "Promedio_Nota", "Nota_Maxima", "Nota_Minima", "Asistencia_Promedio", "Desaprobados"]
+        )
+
+    # Hoja 3: Alumnos en Riesgo
+    if not en_riesgo_df.empty:
+        en_riesgo_df = en_riesgo_df.sort_values(by=["nota_final", "asistencia"], ascending=True)
+
+    # Hoja 4: Ranking y Base Consolidada
+    ranking_df = records_df.sort_values(by="nota_final", ascending=False).copy()
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        resumen_df.to_excel(writer, sheet_name="Resumen_Ejecutivo", index=False)
+        cursos_df.to_excel(writer, sheet_name="Rendimiento_Cursos", index=False)
+        en_riesgo_df.to_excel(writer, sheet_name="Alumnos_en_Riesgo", index=False)
+        ranking_df.to_excel(writer, sheet_name="Base_Consolidada", index=False)
+
+        for sheet_name in writer.sheets:
+            worksheet = writer.sheets[sheet_name]
+            for col in worksheet.columns:
+                max_len = max(len(str(cell.value or "")) for cell in col) + 4
+                worksheet.column_dimensions[col[0].column_letter].width = min(max_len, 45)
+
+    output.seek(0)
+    return output
