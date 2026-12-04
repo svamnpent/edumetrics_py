@@ -76,6 +76,13 @@ export class AnalyticsService {
     });
   }
 
+  exportExcelReport(semestre?: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/analytics/export/excel`, {
+      params: this.buildParams(semestre),
+      responseType: 'blob'
+    });
+  }
+
   uploadCsv(file: File): Observable<CsvUploadResponse> {
     const formData = new FormData();
     formData.append('file', file, file.name);

@@ -68,14 +68,25 @@ export interface SemesterEvolutionItem {
   correlacion_asistencia_nota: number;
 }
 
+export interface RowValidationError {
+  row: number;
+  reason: string;
+}
+
 export interface CsvUploadResponse {
   status: string;
   registros_leidos: number;
   registros_validos: number;
+  processed_count: number;
+  discarded_count: number;
+  details: RowValidationError[];
+  summary_message: string;
   estudiantes_nuevos: number;
   cursos_nuevos: number;
   matriculas_nuevas: number;
 }
+
+export type CsvUploadFeedback = CsvUploadResponse;
 
 export interface SeedResponse {
   status: string;

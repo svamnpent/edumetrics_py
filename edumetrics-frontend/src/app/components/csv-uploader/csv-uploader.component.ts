@@ -64,18 +64,36 @@ import { CsvUploadResponse, SeedResponse } from '../../models/analytics.models';
         </div>
       </div>
 
-      <!-- Alertas de Estado -->
-      <div *ngIf="uploadResult" class="alert-box alert-success animate-fade-in">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <!-- Alerta Detallada de Auditoría y Limpieza de Datos -->
+      <div
+        *ngIf="uploadResult"
+        class="alert-box animate-fade-in"
+        [ngClass]="uploadResult.discarded_count > 0 ? 'alert-warning' : 'alert-success'"
+      >
+        <svg *ngIf="uploadResult.discarded_count === 0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
           <polyline points="22 4 12 14.01 9 11.01"></polyline>
         </svg>
-        <div>
-          <strong>¡Acta procesada exitosamente con Pandas!</strong>
-          <p>
-            Registros leídos: <strong>{{ uploadResult.registros_leidos }}</strong> |
-            Válidos insertados: <strong>{{ uploadResult.registros_validos }}</strong> ({{ uploadResult.estudiantes_nuevos }} alumnos nuevos, {{ uploadResult.matriculas_nuevas }} notas registradas).
+        <svg *ngIf="uploadResult.discarded_count > 0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+
+        <div class="alert-content">
+          <strong>{{ uploadResult.summary_message }}</strong>
+          <p class="audit-stats">
+            Leídos: <strong>{{ uploadResult.registros_leidos }}</strong> |
+            Válidos: <strong>{{ uploadResult.processed_count }}</strong> |
+            Descartados: <strong>{{ uploadResult.discarded_count }}</strong>
+            ({{ uploadResult.estudiantes_nuevos }} alumnos nuevos, {{ uploadResult.matriculas_nuevas }} matrículas registradas).
           </p>
+
+          <ul *ngIf="uploadResult.details && uploadResult.details.length > 0" class="audit-list">
+            <li *ngFor="let err of uploadResult.details">
+              <strong>Fila {{ err.row }}:</strong> {{ err.reason }}
+            </li>
+          </ul>
         </div>
       </div>
 
@@ -147,19 +165,49 @@ import { CsvUploadResponse, SeedResponse } from '../../models/analytics.models';
 
     .alert-box {
       margin-top: 1rem;
-      padding: 0.85rem 1.2rem;
+      padding: 0.95rem 1.2rem;
       border-radius: var(--radius-md);
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 0.75rem;
       font-size: 0.85rem;
-      line-height: 1.4;
+      line-height: 1.45;
+    }
+
+    .alert-box svg {
+      flex-shrink: 0;
+      margin-top: 0.1rem;
+    }
+
+    .alert-content {
+      flex: 1;
+    }
+
+    .audit-stats {
+      margin-top: 0.25rem;
+      font-size: 0.8rem;
+      opacity: 0.9;
+    }
+
+    .audit-list {
+      margin: 0.5rem 0 0 1.1rem;
+      padding: 0;
+      font-size: 0.8rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
     }
 
     .alert-success {
       background: var(--success-bg);
       border: 1px solid #a7f3d0;
       color: #065f46;
+    }
+
+    .alert-warning {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      color: #92400e;
     }
 
     .alert-info {
@@ -209,7 +257,7 @@ export class CsvUploaderComponent {
   }
 
   private handleFile(file: File): void {
-    if (!file.name.endsWith('.csv')) {
+    if (!file.name.toLowerCase().endsWith('.csv')) {
       this.errorMessage = 'El archivo seleccionado debe tener extensión .csv';
       return;
     }
@@ -242,7 +290,7 @@ export class CsvUploaderComponent {
         this.seedResult = res;
         this.isLoading = false;
       },
-      error: (err) => {
+      error: () => {
         this.errorMessage = 'Error al generar datos de prueba.';
         this.isLoading = false;
       }
