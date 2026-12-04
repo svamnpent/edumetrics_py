@@ -41,6 +41,7 @@ export class App implements OnInit {
 
   activeTab: 'dashboard' | 'ranking' | 'riesgo' | 'carga' = 'dashboard';
   isLoading = true;
+  isExporting = false;
   hasError = false;
 
   // Segmentación Temporal
@@ -71,6 +72,32 @@ export class App implements OnInit {
   onSemestreChange(nuevoSemestre: string): void {
     this.selectedSemestre = nuevoSemestre;
     this.loadAllData();
+  }
+
+  exportToExcel(): void {
+    if (this.isExporting) return;
+    this.isExporting = true;
+    this.cdr.markForCheck();
+
+    const sem = this.selectedSemestre;
+    this.analyticsService.exportExcelReport(sem).subscribe({
+      next: (blob: Blob) => {
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        const sufijo = sem ? `_${sem}` : '_Consolidado';
+        link.download = `Reporte_Ejecutivo_EduMetrics${sufijo}.xlsx`;
+        link.click();
+        window.URL.revokeObjectURL(url);
+        this.isExporting = false;
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        console.error('Error exportando reporte Excel:', err);
+        this.isExporting = false;
+        this.cdr.markForCheck();
+      }
+    });
   }
 
   cargarSemestresYDatos(): void {

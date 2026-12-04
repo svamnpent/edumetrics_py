@@ -36,6 +36,125 @@ def clean_academic_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def clean_academic_dataframe_with_audit(df_raw: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """
+    Función pura de auditoría fila por fila sobre un DataFrame cargado desde CSV.
+    Preserva el número exacto de fila del archivo original y retorna:
+    - DataFrame limpio con los registros válidos.
+    - Diccionario de auditoría con conteos, detalle por fila y mensaje resumen.
+    """
+    df = df_raw.copy()
+    df.columns = [str(c).strip().lower() for c in df.columns]
+
+    valid_rows: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    seen_records = set()
+
+    for idx, row in df.iterrows():
+        csv_row = int(idx) + 2  # +1 por índice base 0, +1 por fila de cabecera
+        issues: List[str] = []
+
+        est_id = str(row.get("estudiante_id", "")).strip()
+        cur_id = str(row.get("curso_id", "")).strip()
+        semestre = str(row.get("semestre", "")).strip()
+
+        if not est_id or est_id.lower() == "nan":
+            issues.append("estudiante_id vacío")
+        if not cur_id or cur_id.lower() == "nan":
+            issues.append("curso_id vacío")
+        if not semestre or semestre.lower() == "nan":
+            issues.append("semestre vacío")
+
+        # Validar Nota Parcial [0 - 20]
+        raw_parcial = row.get("nota_parcial", None)
+        nota_parcial = 0.0
+        try:
+            nota_parcial = float(raw_parcial)
+            if pd.isna(nota_parcial) or not (0.0 <= nota_parcial <= 20.0):
+                issues.append(f"Nota parcial {raw_parcial} fuera de rango [0-20]")
+        except (ValueError, TypeError):
+            issues.append(f"Nota parcial '{raw_parcial}' no numérica")
+
+        # Validar Nota Final [0 - 20]
+        raw_final = row.get("nota_final", None)
+        nota_final = 0.0
+        try:
+            nota_final = float(raw_final)
+            if pd.isna(nota_final) or not (0.0 <= nota_final <= 20.0):
+                issues.append(f"Nota final {raw_final} fuera de rango [0-20]")
+        except (ValueError, TypeError):
+            issues.append(f"Nota final '{raw_final}' no numérica")
+
+        # Validar Porcentaje de Asistencia [0 - 100]
+        raw_asist = row.get("porcentaje_asistencia", None)
+        asistencia = 0.0
+        try:
+            asistencia = float(str(raw_asist).replace("%", "").strip())
+            if pd.isna(asistencia) or not (0.0 <= asistencia <= 100.0):
+                issues.append(f"Asistencia {raw_asist}% inválida")
+        except (ValueError, TypeError):
+            issues.append(f"Asistencia '{raw_asist}' no numérica")
+
+        # Validar Créditos (> 0)
+        raw_cred = row.get("creditos", None)
+        creditos = 0
+        try:
+            creditos = int(float(raw_cred))
+            if creditos <= 0:
+                issues.append(f"Créditos {raw_cred} inválidos")
+        except (ValueError, TypeError):
+            issues.append(f"Créditos '{raw_cred}' no numéricos")
+
+        # Validar duplicados dentro del mismo CSV
+        key = (est_id, cur_id, semestre)
+        if not issues and key in seen_records:
+            issues.append(f"Matrícula duplicada ({est_id} en {cur_id} - {semestre})")
+
+        if issues:
+            errors.append({
+                "row": csv_row,
+                "reason": "; ".join(issues)
+            })
+        else:
+            seen_records.add(key)
+            clean_row = row.to_dict()
+            clean_row["estudiante_id"] = est_id
+            clean_row["estudiante_nombre"] = str(row.get("estudiante_nombre", "")).strip()
+            clean_row["carrera"] = str(row.get("carrera", "")).strip()
+            clean_row["curso_id"] = cur_id
+            clean_row["curso_nombre"] = str(row.get("curso_nombre", "")).strip()
+            clean_row["creditos"] = creditos
+            clean_row["semestre"] = semestre
+            clean_row["porcentaje_asistencia"] = round(asistencia, 2)
+            clean_row["nota_parcial"] = round(nota_parcial, 2)
+            clean_row["nota_final"] = round(nota_final, 2)
+            valid_rows.append(clean_row)
+
+    clean_df = pd.DataFrame(valid_rows, columns=df.columns) if valid_rows else pd.DataFrame(columns=df.columns)
+    processed_count = len(clean_df)
+    discarded_count = len(errors)
+
+    if discarded_count > 0:
+        detalle_str = ", ".join([f"Fila {e['row']} ({e['reason']})" for e in errors])
+        summary_message = (
+            f"{processed_count} registros procesados con éxito. "
+            f"{discarded_count} registros descartados: {detalle_str}."
+        )
+    else:
+        summary_message = (
+            f"{processed_count} registros procesados con éxito. "
+            f"0 registros descartados (100% de integridad de datos)."
+        )
+
+    audit_report = {
+        "processed_count": processed_count,
+        "discarded_count": discarded_count,
+        "details": errors,
+        "summary_message": summary_message,
+    }
+    return clean_df, audit_report
+
+
 # =====================================================================
 # 2. CÁLCULOS MATEMÁTICOS VECTORIZADOS CON NUMPY (Funciones Puras)
 # =====================================================================

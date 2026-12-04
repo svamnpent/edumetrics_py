@@ -1,5 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
@@ -14,6 +15,7 @@ from app.schemas.analytics import (
 )
 
 router = APIRouter()
+
 
 @router.get("/semestres", response_model=List[str], summary="Listar Periodos Académicos Disponibles")
 def get_semestres_disponibles(db: Session = Depends(get_db)):
@@ -105,3 +107,24 @@ def get_estudiantes_en_riesgo(
     service = AcademicService(db)
     analizador = service.get_analizador(semestre=semestre)
     return analizador.detectar_estudiantes_en_riesgo()
+
+
+@router.get("/export/excel", summary="Exportar Reporte Ejecutivo en Excel (.xlsx)")
+def export_reporte_ejecutivo_excel(
+    semestre: Optional[str] = Query(None, description="Periodo académico (ej: '2025-1') o vacío para consolidado"),
+    db: Session = Depends(get_db)
+):
+    """
+    Genera y descarga un libro Excel (.xlsx) multi-hoja con KPIs, rendimiento por curso,
+    alumnos en riesgo, ranking ponderado y base consolidada usando Pandas y OpenPyXL.
+    """
+    service = AcademicService(db)
+    excel_stream = service.exportar_excel_ejecutivo(semestre=semestre)
+    sufijo = f"_{semestre}" if semestre else "_Consolidado"
+    filename = f"Reporte_Ejecutivo_EduMetrics{sufijo}.xlsx"
+
+    return StreamingResponse(
+        excel_stream,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
