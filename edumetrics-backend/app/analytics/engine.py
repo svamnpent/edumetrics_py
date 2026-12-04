@@ -40,7 +40,75 @@ class AnalizadorAcademico:
         # Inmutabilidad: la clase mantiene un DataFrame limpio y validado
         self._df = clean_academic_dataframe(raw_df)
         self._periodo = periodo or "Todos los Periodos"
+        
+    def exportar_excel_ejecutivo(self) -> io.BytesIO:
+        """
+        Genera el reporte ejecutivo multi-hoja reutilizando los métodos analíticos
+        de la instancia para garantizar consistencia total con el dashboard.
+        """
+        output = io.BytesIO()
 
+        kpis = self.generar_kpis()
+        correlacion = self.analizar_correlacion_asistencia()
+        cursos = self.obtener_desaprobados_por_curso()
+        riesgo = self.detectar_estudiantes_en_riesgo()
+        ranking = self.generar_ranking()
+
+        # Hoja 1: Resumen Ejecutivo + Pearson
+        resumen_df = pd.DataFrame([
+            {"Indicador Clave (KPI)": "Periodo Académico", "Valor": kpis.periodo_seleccionado},
+            {"Indicador Clave (KPI)": "Total de Estudiantes", "Valor": kpis.total_estudiantes},
+            {"Indicador Clave (KPI)": "Total de Cursos", "Valor": kpis.total_cursos},
+            {"Indicador Clave (KPI)": "Total de Matrículas", "Valor": len(self._df)},
+            {"Indicador Clave (KPI)": "Promedio General", "Valor": kpis.promedio_general},
+            {"Indicador Clave (KPI)": "Tasa de Aprobación (>= 10.5)", "Valor": f"{kpis.tasa_aprobacion_global}%"},
+            {"Indicador Clave (KPI)": "Correlación Asistencia-Nota (r)", "Valor": correlacion.coeficiente_pearson},
+            {"Indicador Clave (KPI)": "Diagnóstico de Correlación", "Valor": correlacion.interpretacion},
+            {"Indicador Clave (KPI)": "Alertas de Riesgo Detectadas", "Valor": len(riesgo)},
+        ])
+
+        # Hoja 2: Rendimiento por Curso
+        cursos_df = pd.DataFrame([c.model_dump() for c in cursos]) if cursos else pd.DataFrame(
+            columns=["curso_id", "curso_nombre", "total_alumnos", "total_desaprobados", "tasa_reprobacion_pct", "promedio_curso"]
+        )
+
+        # Hoja 3: Alumnos en Riesgo (con Z-Score y Motivo)
+        riesgo_df = pd.DataFrame([r.model_dump() for r in riesgo]) if riesgo else pd.DataFrame(
+            columns=["estudiante_id", "nombre", "curso_nombre", "semestre", "asistencia", "nota_final", "z_score", "nivel_riesgo", "motivo"]
+        )
+
+        # Hoja 4: Ranking Ponderado y Percentiles
+        ranking_df = pd.DataFrame([rk.model_dump() for rk in ranking]) if ranking else pd.DataFrame(
+            columns=["puesto", "estudiante_id", "nombre", "carrera", "promedio_ponderado", "categoria_rendimiento"]
+        )
+
+        # Hoja 5: Base Consolidada
+        base_df = self._df.sort_values(by="nota_final", ascending=False).copy() if not self._df.empty else pd.DataFrame()
+
+        with pd.ExcelWriter(output, engine="openpyxl") as writer:
+            resumen_df.to_excel(writer, sheet_name="Resumen_Ejecutivo", index=False)
+            cursos_df.to_excel(writer, sheet_name="Rendimiento_Cursos", index=False)
+            riesgo_df.to_excel(writer, sheet_name="Alumnos_en_Riesgo", index=False)
+            ranking_df.to_excel(writer, sheet_name="Ranking_Estudiantes", index=False)
+
+            if self._periodo == "Todos los Periodos" and not self._df.empty:
+                evolucion = self.obtener_evolucion_semestral()
+                if evolucion:
+                    pd.DataFrame([e.model_dump() for e in evolucion]).to_excel(
+                        writer, sheet_name="Evolucion_Semestral", index=False
+                    )
+
+            base_df.to_excel(writer, sheet_name="Base_Consolidada", index=False)
+
+            for sheet_name in writer.sheets:
+                worksheet = writer.sheets[sheet_name]
+                for col in worksheet.columns:
+                    max_len = max(len(str(cell.value or "")) for cell in col) + 4
+                    worksheet.column_dimensions[col[0].column_letter].width = min(max_len, 45)
+
+        output.seek(0)
+        return output
+    
     @property
     def is_empty(self) -> bool:
         return self._df.empty
